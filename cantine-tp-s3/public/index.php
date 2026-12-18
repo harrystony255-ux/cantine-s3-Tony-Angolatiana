@@ -42,7 +42,32 @@ function afficherAccueil(string $message, string $type, array $saisie, string $d
     ]);
 }
 
+function verifierR1(PDO $pdo, array $saisie): ?string
+{
+    $client = trim($saisie['client']);
+    $longueur = mb_strlen($client);
+    if ($longueur < 1 || $longueur > 40) {
+        return 'R1 : le nom du client doit compter de 1 à 40 caractères.';
+    }
+
+    // Couverts : uniquement des chiffres (refuse "abc", "12,5", "-3", ""), puis entre 1 et 50
+    $couverts = trim($saisie['couverts']);
+    if (!ctype_digit($couverts) || (int) $couverts < 1 || (int) $couverts > 50) {
+        return 'R1 : le nombre de couverts par jour doit être un entier de 1 à 50.';
+    }
+
+    // Menu : il doit exister dans la table menus (requête préparée)
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM menus WHERE code = :code');
+    $stmt->execute([':code' => $saisie['menu']]);
+    if ((int) $stmt->fetchColumn() === 0) {
+        return 'R1 : ce menu n\'existe pas.';
+    }
+
+    return null;
+}
+
 Flight::route('POST /reserver', function () {
+    $pdo = Database::connexion();
     $donnees = Flight::request()->data->getData();
 
     $saisie = [
@@ -54,7 +79,13 @@ Flight::route('POST /reserver', function () {
     ];
     $dateJour = (string) ($donnees['date_jour'] ?? '');
 
-    afficherAccueil('Formulaire reçu pour : ' . $saisie['client'], 'succes', $saisie, $dateJour);
+    // Contrôles, dans l'ordre : R1, puis (bientôt) R2, R3, R4. Le premier refus s'affiche seul.
+    $erreur = verifierR1($pdo, $saisie);
+    if ($erreur !== null) {
+        afficherAccueil($erreur, 'erreur', $saisie, $dateJour);
+        return;
+    }
+    afficherAccueil('Saisies valides.', 'succes', $saisie, $dateJour);
 });
 
 
